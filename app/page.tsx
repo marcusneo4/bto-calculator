@@ -3,11 +3,14 @@
 import { useMemo, useState } from "react";
 import {
   calculateBtoFinances,
+  MAX_LOAN_TENURE_YEARS,
+  MIN_LOAN_TENURE_YEARS,
   type CalculatorResult,
   type Citizenship,
   type FinancingOption,
   type FlatType,
 } from "@/lib/calculations";
+import { FLAT_TYPE_OPTIONS } from "@/lib/flatOptions";
 import {
   createDefaultFormState,
   validateFormState,
@@ -17,16 +20,15 @@ import { formatPercent, formatSgd } from "@/lib/format";
 import styles from "./page.module.css";
 
 /**
- * Client-side BTO Financial Calculator page.
+ * Client-side BTO Financial Calculator page with slider-driven inputs.
  */
 export default function HomePage() {
   const [form, setForm] = useState<FormState>(createDefaultFormState);
-  const [submitted, setSubmitted] = useState(false);
 
-  const { errors, inputs } = useMemo(() => validateFormState(form), [form]);
+  const { inputs } = useMemo(() => validateFormState(form), [form]);
 
   const result: CalculatorResult | null = useMemo(() => {
-    if (!submitted || !inputs) {
+    if (!inputs) {
       return null;
     }
 
@@ -35,31 +37,34 @@ export default function HomePage() {
     } catch {
       return null;
     }
-  }, [submitted, inputs]);
+  }, [inputs]);
 
   function updateField<K extends keyof FormState>(key: K, value: FormState[K]) {
     setForm((previous) => ({ ...previous, [key]: value }));
   }
 
-  function handleCalculate() {
-    setSubmitted(true);
+  function handleFlatTypeChange(nextType: FlatType) {
+    const option = FLAT_TYPE_OPTIONS.find((item) => item.value === nextType);
+    setForm((previous) => ({
+      ...previous,
+      flatType: nextType,
+      estimatedPurchasePrice: String(
+        option?.typicalPrice ?? Number(previous.estimatedPurchasePrice),
+      ),
+    }));
   }
 
   function handleClear() {
     setForm(createDefaultFormState());
-    setSubmitted(false);
   }
-
-  const showErrors = submitted;
 
   return (
     <main className={styles.page}>
       <header className={styles.hero}>
         <h1 className={styles.brand}>BTO Calculator</h1>
         <p className={styles.tagline}>
-          Estimate Enhanced CPF Housing Grant eligibility, multi-stage
-          downpayments, ancillary fees, and Mortgage Servicing Ratio health for
-          Singapore BTO purchases.
+          Drag the sliders to estimate Enhanced CPF Housing Grant, downpayment
+          timeline, fees, and MSR — no typing required.
         </p>
       </header>
 
@@ -83,56 +88,53 @@ export default function HomePage() {
               </select>
             </div>
 
-            <div className={styles.field}>
-              <label htmlFor="income">Combined gross monthly income (SGD)</label>
-              <input
-                id="income"
-                inputMode="decimal"
-                value={form.combinedGrossMonthlyIncome}
-                onChange={(event) =>
-                  updateField("combinedGrossMonthlyIncome", event.target.value)
-                }
-                aria-invalid={showErrors && !!errors.combinedGrossMonthlyIncome}
-              />
-              {showErrors && errors.combinedGrossMonthlyIncome ? (
-                <span className={styles.fieldError}>
-                  {errors.combinedGrossMonthlyIncome}
-                </span>
-              ) : null}
-            </div>
+            <SliderField
+              id="income"
+              label="Combined gross monthly income"
+              min={0}
+              max={14000}
+              step={100}
+              value={Number(form.combinedGrossMonthlyIncome) || 0}
+              display={formatSgd(Number(form.combinedGrossMonthlyIncome) || 0)}
+              onChange={(next) =>
+                updateField("combinedGrossMonthlyIncome", String(next))
+              }
+            />
 
-            <div className={styles.field}>
-              <label htmlFor="flatType">BTO flat type</label>
-              <select
-                id="flatType"
-                value={form.flatType}
-                onChange={(event) =>
-                  updateField("flatType", event.target.value as FlatType)
-                }
-              >
-                <option value="TWO_ROOM_FLEXI">2-room Flexi</option>
-                <option value="THREE_ROOM">3-room</option>
-                <option value="FOUR_ROOM_OR_LARGER">4-room or larger</option>
-              </select>
-            </div>
+            <fieldset className={styles.field}>
+              <legend>BTO flat type &amp; size class</legend>
+              <div className={styles.flatGrid} role="radiogroup" aria-label="Flat type">
+                {FLAT_TYPE_OPTIONS.map((option) => {
+                  const selected = form.flatType === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      className={`${styles.flatCard} ${selected ? styles.flatCardSelected : ""}`}
+                      onClick={() => handleFlatTypeChange(option.value)}
+                    >
+                      <span className={styles.flatLabel}>{option.label}</span>
+                      <span className={styles.flatSize}>{option.sizeLabel}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </fieldset>
 
-            <div className={styles.field}>
-              <label htmlFor="price">Estimated purchase price (SGD)</label>
-              <input
-                id="price"
-                inputMode="decimal"
-                value={form.estimatedPurchasePrice}
-                onChange={(event) =>
-                  updateField("estimatedPurchasePrice", event.target.value)
-                }
-                aria-invalid={showErrors && !!errors.estimatedPurchasePrice}
-              />
-              {showErrors && errors.estimatedPurchasePrice ? (
-                <span className={styles.fieldError}>
-                  {errors.estimatedPurchasePrice}
-                </span>
-              ) : null}
-            </div>
+            <SliderField
+              id="price"
+              label="Estimated purchase price"
+              min={150000}
+              max={900000}
+              step={5000}
+              value={Number(form.estimatedPurchasePrice) || 150000}
+              display={formatSgd(Number(form.estimatedPurchasePrice) || 0)}
+              onChange={(next) =>
+                updateField("estimatedPurchasePrice", String(next))
+              }
+            />
 
             <fieldset className={styles.field}>
               <legend>Preferred financing option</legend>
@@ -160,96 +162,69 @@ export default function HomePage() {
               </div>
             </fieldset>
 
-            <div className={styles.field}>
-              <label htmlFor="cpf">Current combined CPF OA balance (SGD)</label>
-              <input
-                id="cpf"
-                inputMode="decimal"
-                value={form.combinedCpfOaBalance}
-                onChange={(event) =>
-                  updateField("combinedCpfOaBalance", event.target.value)
-                }
-                aria-invalid={showErrors && !!errors.combinedCpfOaBalance}
-              />
-              {showErrors && errors.combinedCpfOaBalance ? (
-                <span className={styles.fieldError}>
-                  {errors.combinedCpfOaBalance}
-                </span>
-              ) : null}
-            </div>
+            <SliderField
+              id="cpf"
+              label="Current combined CPF OA balance"
+              min={0}
+              max={300000}
+              step={1000}
+              value={Number(form.combinedCpfOaBalance) || 0}
+              display={formatSgd(Number(form.combinedCpfOaBalance) || 0)}
+              onChange={(next) =>
+                updateField("combinedCpfOaBalance", String(next))
+              }
+            />
 
-            <div className={styles.field}>
-              <label htmlFor="cash">Available cash savings (SGD)</label>
-              <input
-                id="cash"
-                inputMode="decimal"
-                value={form.availableCashSavings}
-                onChange={(event) =>
-                  updateField("availableCashSavings", event.target.value)
-                }
-                aria-invalid={showErrors && !!errors.availableCashSavings}
-              />
-              {showErrors && errors.availableCashSavings ? (
-                <span className={styles.fieldError}>
-                  {errors.availableCashSavings}
-                </span>
-              ) : null}
-            </div>
+            <SliderField
+              id="cash"
+              label="Available cash savings"
+              min={0}
+              max={150000}
+              step={1000}
+              value={Number(form.availableCashSavings) || 0}
+              display={formatSgd(Number(form.availableCashSavings) || 0)}
+              onChange={(next) =>
+                updateField("availableCashSavings", String(next))
+              }
+            />
 
-            <div className={styles.field}>
-              <label htmlFor="tenure">Loan tenure (years)</label>
-              <input
-                id="tenure"
-                type="number"
-                min={5}
-                max={30}
-                step={1}
-                value={form.loanTenureYears}
-                onChange={(event) =>
-                  updateField("loanTenureYears", event.target.value)
-                }
-                aria-invalid={showErrors && !!errors.loanTenureYears}
-              />
-              {showErrors && errors.loanTenureYears ? (
-                <span className={styles.fieldError}>{errors.loanTenureYears}</span>
-              ) : null}
-            </div>
+            <SliderField
+              id="tenure"
+              label="Loan tenure"
+              min={MIN_LOAN_TENURE_YEARS}
+              max={MAX_LOAN_TENURE_YEARS}
+              step={1}
+              value={Number(form.loanTenureYears) || DEFAULT_TENURE_FALLBACK}
+              display={`${Number(form.loanTenureYears) || DEFAULT_TENURE_FALLBACK} years`}
+              onChange={(next) => updateField("loanTenureYears", String(next))}
+            />
 
             {form.financing === "BANK" ? (
-              <div className={styles.field}>
-                <label htmlFor="bankRate">Bank interest rate (% p.a.)</label>
-                <input
-                  id="bankRate"
-                  inputMode="decimal"
-                  value={form.bankInterestRatePercent}
-                  onChange={(event) =>
-                    updateField("bankInterestRatePercent", event.target.value)
-                  }
-                  aria-invalid={showErrors && !!errors.bankInterestRatePercent}
-                />
-                {showErrors && errors.bankInterestRatePercent ? (
-                  <span className={styles.fieldError}>
-                    {errors.bankInterestRatePercent}
-                  </span>
-                ) : null}
-              </div>
+              <SliderField
+                id="bankRate"
+                label="Bank interest rate"
+                min={1.5}
+                max={5.5}
+                step={0.1}
+                value={Number(form.bankInterestRatePercent) || 3.5}
+                display={`${Number(form.bankInterestRatePercent).toFixed(1)}% p.a.`}
+                onChange={(next) =>
+                  updateField(
+                    "bankInterestRatePercent",
+                    String(Math.round(next * 10) / 10),
+                  )
+                }
+              />
             ) : null}
           </div>
 
           <div className={styles.actions}>
             <button
               type="button"
-              className={styles.btnPrimary}
-              onClick={handleCalculate}
-            >
-              Calculate
-            </button>
-            <button
-              type="button"
               className={styles.btnGhost}
               onClick={handleClear}
             >
-              Clear
+              Reset to defaults
             </button>
           </div>
         </section>
@@ -259,8 +234,7 @@ export default function HomePage() {
             <section className={styles.panel}>
               <h2>Results</h2>
               <p className={styles.emptyState}>
-                Enter your figures and select Calculate to see grants,
-                downpayment timeline, fees, and MSR.
+                Adjust the sliders to see live estimates.
               </p>
             </section>
           ) : (
@@ -274,8 +248,8 @@ export default function HomePage() {
       </div>
 
       <footer className={styles.footer}>
-        Estimates only — not an official HDB or CPF assessment. Figures follow
-        publicly published rules summarised in the{" "}
+        Estimates only — not an official HDB or CPF assessment. Flat size bands
+        are approximate planning figures. Rules follow the{" "}
         <a
           href="https://endowus.com/insights/planning-finances-hdb-bto"
           target="_blank"
@@ -287,6 +261,68 @@ export default function HomePage() {
       </footer>
     </main>
   );
+}
+
+const DEFAULT_TENURE_FALLBACK = 25;
+
+interface SliderFieldProps {
+  id: string;
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  value: number;
+  display: string;
+  onChange: (value: number) => void;
+}
+
+/**
+ * Accessible range input with live formatted value display.
+ */
+function SliderField({
+  id,
+  label,
+  min,
+  max,
+  step,
+  value,
+  display,
+  onChange,
+}: SliderFieldProps) {
+  const clamped = Math.min(max, Math.max(min, value));
+
+  return (
+    <div className={styles.field}>
+      <div className={styles.sliderHeader}>
+        <label htmlFor={id}>{label}</label>
+        <output className={styles.sliderValue} htmlFor={id}>
+          {display}
+        </output>
+      </div>
+      <input
+        id={id}
+        className={styles.slider}
+        type="range"
+        min={min}
+        max={max}
+        step={step}
+        value={clamped}
+        onChange={(event) => onChange(Number(event.target.value))}
+        aria-valuetext={display}
+      />
+      <div className={styles.sliderBounds}>
+        <span>{step < 1 ? min.toFixed(1) : formatBound(min)}</span>
+        <span>{step < 1 ? max.toFixed(1) : formatBound(max)}</span>
+      </div>
+    </div>
+  );
+}
+
+function formatBound(value: number): string {
+  if (value >= 1000) {
+    return formatSgd(value);
+  }
+  return String(value);
 }
 
 function SummaryPanel({ result }: { result: CalculatorResult }) {
@@ -344,7 +380,10 @@ function SummaryPanel({ result }: { result: CalculatorResult }) {
       </div>
 
       {result.scPrPremium > 0 ? (
-        <p className={`${styles.alert} ${styles.alertInfo}`} style={{ marginTop: "0.85rem" }}>
+        <p
+          className={`${styles.alert} ${styles.alertInfo}`}
+          style={{ marginTop: "0.85rem" }}
+        >
           SC/PR premium of {formatSgd(result.scPrPremium)} is included in the
           effective purchase price ({formatSgd(result.effectivePurchasePrice)}).
         </p>
@@ -365,8 +404,9 @@ function SummaryPanel({ result }: { result: CalculatorResult }) {
 
       {result.cashShortfall > 0 ? (
         <p className={styles.alert} style={{ marginTop: "0.85rem" }}>
-          Projected cash required across phases ({formatSgd(result.totalCashRequired)})
-          exceeds available cash savings by {formatSgd(result.cashShortfall)}.
+          Projected cash required across phases (
+          {formatSgd(result.totalCashRequired)}) exceeds available cash savings
+          by {formatSgd(result.cashShortfall)}.
         </p>
       ) : null}
     </section>

@@ -47,7 +47,9 @@ describe("fees", () => {
   it("returns survey fees by flat type", () => {
     expect(getSurveyFee("TWO_ROOM_FLEXI")).toBe(163.5);
     expect(getSurveyFee("THREE_ROOM")).toBe(231.6);
-    expect(getSurveyFee("FOUR_ROOM_OR_LARGER")).toBe(299.75);
+    expect(getSurveyFee("FOUR_ROOM")).toBe(299.75);
+    expect(getSurveyFee("FIVE_ROOM")).toBe(354.25);
+    expect(getSurveyFee("EXECUTIVE")).toBe(408.75);
   });
 
   it("caps loan stamp duty at $500", () => {
@@ -74,7 +76,8 @@ describe("downpayment allocation", () => {
   it("builds booking fees by flat type", () => {
     expect(buildBookingPhase("TWO_ROOM_FLEXI").totalCash).toBe(510);
     expect(buildBookingPhase("THREE_ROOM").totalCash).toBe(1010);
-    expect(buildBookingPhase("FOUR_ROOM_OR_LARGER").totalCash).toBe(2010);
+    expect(buildBookingPhase("FOUR_ROOM").totalCash).toBe(2010);
+    expect(buildBookingPhase("FIVE_ROOM").totalCash).toBe(2010);
   });
 
   it("enforces bank 5% cash hard floor at agreement", () => {
@@ -114,7 +117,7 @@ describe("calculateBtoFinances", () => {
     const result = calculateBtoFinances({
       citizenship: "SC_PR",
       combinedGrossMonthlyIncome: 4500,
-      flatType: "FOUR_ROOM_OR_LARGER",
+      flatType: "FOUR_ROOM",
       estimatedPurchasePrice: 400_000,
       financing: "HDB",
       combinedCpfOaBalance: 80_000,
@@ -130,7 +133,7 @@ describe("calculateBtoFinances", () => {
     expect(result.loanAmount).toBe(307_500);
     expect(result.interestRatePercent).toBe(2.6);
     expect(result.fees.total).toBeGreaterThan(0);
-    expect(calculateAncillaryFees(410_000, "FOUR_ROOM_OR_LARGER", 307_500).total).toBe(
+    expect(calculateAncillaryFees(410_000, "FOUR_ROOM", 307_500).total).toBe(
       result.fees.total,
     );
   });

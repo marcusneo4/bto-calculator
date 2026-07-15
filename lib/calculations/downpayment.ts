@@ -15,7 +15,9 @@ import { APPLICATION_FEE, SC_PR_PREMIUM } from "./types";
 const OPTION_FEE_BY_FLAT: Record<FlatType, number> = {
   TWO_ROOM_FLEXI: 500,
   THREE_ROOM: 1000,
-  FOUR_ROOM_OR_LARGER: 2000,
+  FOUR_ROOM: 2000,
+  FIVE_ROOM: 2000,
+  EXECUTIVE: 2000,
 };
 
 /**

@@ -37,18 +37,24 @@ export type FormErrors = Partial<
   >
 >;
 
+/** Default slider / form baseline values. */
+export const DEFAULT_INCOME = 6000;
+export const DEFAULT_PRICE = 450_000;
+export const DEFAULT_CPF_OA = 50_000;
+export const DEFAULT_CASH = 20_000;
+
 /**
- * Baseline empty form values for Clear/reset.
+ * Baseline form values for Clear/reset (slider-ready defaults).
  */
 export function createDefaultFormState(): FormState {
   return {
     citizenship: "SC_SC",
-    combinedGrossMonthlyIncome: "",
-    flatType: "FOUR_ROOM_OR_LARGER",
-    estimatedPurchasePrice: "",
+    combinedGrossMonthlyIncome: String(DEFAULT_INCOME),
+    flatType: "FOUR_ROOM",
+    estimatedPurchasePrice: String(DEFAULT_PRICE),
     financing: "HDB",
-    combinedCpfOaBalance: "",
-    availableCashSavings: "",
+    combinedCpfOaBalance: String(DEFAULT_CPF_OA),
+    availableCashSavings: String(DEFAULT_CASH),
     loanTenureYears: String(DEFAULT_LOAN_TENURE_YEARS),
     bankInterestRatePercent: String(DEFAULT_BANK_INTEREST_RATE_PERCENT),
   };
@@ -129,7 +135,8 @@ export function validateFormState(form: FormState): {
     if (bankRate.error) {
       errors.bankInterestRatePercent = bankRate.error;
     } else if (bankRate.value === 0) {
-      errors.bankInterestRatePercent = "Bank interest rate must be greater than 0.";
+      errors.bankInterestRatePercent =
+        "Bank interest rate must be greater than 0.";
     }
   }
 

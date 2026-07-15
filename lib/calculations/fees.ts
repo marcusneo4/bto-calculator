@@ -31,7 +31,9 @@ export function calculateLegalFees(purchasePrice: number): number {
 const SURVEY_FEE_BY_FLAT: Record<FlatType, number> = {
   TWO_ROOM_FLEXI: 163.5,
   THREE_ROOM: 231.6,
-  FOUR_ROOM_OR_LARGER: 299.75,
+  FOUR_ROOM: 299.75,
+  FIVE_ROOM: 354.25,
+  EXECUTIVE: 408.75,
 };
 
 /**

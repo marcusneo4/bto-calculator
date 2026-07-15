@@ -5,8 +5,16 @@
 /** Citizenship pairing for the BTO application. */
 export type Citizenship = "SC_SC" | "SC_PR";
 
-/** HDB flat type buckets used for option and survey fees. */
-export type FlatType = "TWO_ROOM_FLEXI" | "THREE_ROOM" | "FOUR_ROOM_OR_LARGER";
+/**
+ * HDB flat type / size class used for option fee and survey fee.
+ * Approximate internal floor areas shown in the UI for planning context.
+ */
+export type FlatType =
+  | "TWO_ROOM_FLEXI"
+  | "THREE_ROOM"
+  | "FOUR_ROOM"
+  | "FIVE_ROOM"
+  | "EXECUTIVE";
 
 /** Financing pathway (both capped at 75% LTV). */
 export type FinancingOption = "HDB" | "BANK";
