@@ -22,11 +22,25 @@ npm test
 npm run build
 ```
 
+## Live deployment
+
+- **Production URL:** https://bto-calculator.vercel.app
+- **Vercel project:** `marcus-projects-f0a23898/bto-calculator`
+
 ## Deploy (GitHub + Vercel)
 
-1. Create a GitHub repository and push this project to `main`.
-2. In [Vercel](https://vercel.com): **Add New Project** → import the GitHub repo → Deploy (framework: Next.js detected automatically).
-3. After you buy a domain:
+Vercel production is already live via CLI. To also connect GitHub for auto-deploys on push:
+
+1. Authenticate GitHub CLI: `gh auth login`
+2. Create and push the repo:
+
+```bash
+gh repo create bto-calculator --public --source=. --remote=origin --push
+```
+
+3. In Vercel → Project → **Settings → Git** → connect the GitHub repository (enables preview/production deploys on every push).
+
+4. After you buy a domain:
    - Vercel project → **Settings → Domains** → add your domain.
    - Point DNS as Vercel instructs (usually A/CNAME records at your registrar).
    - Update the site title/header from “BTO Calculator” to your domain brand.
