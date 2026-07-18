@@ -6,8 +6,7 @@
 export type Citizenship = "SC_SC" | "SC_PR";
 
 /**
- * HDB flat type / size class used for option fee and survey fee.
- * Approximate internal floor areas shown in the UI for planning context.
+ * HDB flat type used for option fee and survey fee lookups.
  */
 export type FlatType =
   | "TWO_ROOM_FLEXI"
@@ -30,7 +29,11 @@ export interface CalculatorInputs {
   financing: FinancingOption;
   combinedCpfOaBalance: number;
   availableCashSavings: number;
-  /** Loan tenure in whole years (5–30). */
+  /** First applicant age in whole years (affects max loan tenure). */
+  applicant1Age: number;
+  /** Second applicant age in whole years (affects max loan tenure). */
+  applicant2Age: number;
+  /** Loan tenure in whole years (clamped by age + financing rules). */
   loanTenureYears: number;
   /** Annual bank interest rate as a percentage (e.g. 3.5). Ignored for HDB. */
   bankInterestRatePercent: number;
@@ -73,8 +76,12 @@ export interface DownpaymentPhase {
  * Ancillary acquisition fees.
  */
 export interface AncillaryFees {
+  /** Buyer's Stamp Duty (BSD) on purchase price — paid at Agreement for Lease. */
+  buyerStampDuty: number;
+  /** HDB conveyancing legal fees (excl. GST). */
   legalFees: number;
   surveyFee: number;
+  /** Deed of Assignment stamp duty: 0.4% of loan, capped at $500. */
   loanStampDuty: number;
   total: number;
 }
@@ -95,6 +102,12 @@ export interface CalculatorResult {
   monthlyInstallment: number;
   msr: number | null;
   msrStatus: MsrStatus;
+  /** Average of applicant ages used for tenure capping. */
+  averageApplicantAge: number;
+  /** Max tenure allowed for current ages + financing. */
+  maxLoanTenureYears: number;
+  /** Tenure actually used after clamping. */
+  loanTenureYears: number;
   booking: BookingPhase;
   agreement: DownpaymentPhase;
   keyCollection: DownpaymentPhase;
@@ -106,10 +119,23 @@ export interface CalculatorResult {
 
 export const HDB_INTEREST_RATE_PERCENT = 2.6;
 export const DEFAULT_BANK_INTEREST_RATE_PERCENT = 3.5;
+/** Default applicant ages (young first-timer couple baseline). */
+export const DEFAULT_APPLICANT_AGE = 25;
+export const MIN_APPLICANT_AGE = 21;
+export const MAX_APPLICANT_AGE = 65;
+/** HDB loan absolute tenure cap (years). */
+export const HDB_MAX_LOAN_TENURE_YEARS = 25;
+/** Bank loan absolute tenure cap for HDB flats (years). */
+export const BANK_MAX_LOAN_TENURE_YEARS = 30;
+/** Loans are sized to finish by this age under the standard LTV path. */
+export const LOAN_AGE_CEILING = 65;
 export const DEFAULT_LOAN_TENURE_YEARS = 25;
 export const MIN_LOAN_TENURE_YEARS = 5;
-export const MAX_LOAN_TENURE_YEARS = 30;
+/** Absolute UI slider ceiling (bank path); HDB clamps lower via tenure helpers. */
+export const MAX_LOAN_TENURE_YEARS = BANK_MAX_LOAN_TENURE_YEARS;
 export const MSR_LIMIT = 0.3;
 export const LTV_RATIO = 0.75;
 export const APPLICATION_FEE = 10;
 export const SC_PR_PREMIUM = 10_000;
+/** Younger-applicant age cutoff for Deferred Income / Staggered Downpayment hints. */
+export const YOUNG_COUPLE_AGE_CUTOFF = 30;

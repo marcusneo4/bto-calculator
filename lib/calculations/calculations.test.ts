@@ -6,10 +6,13 @@ import {
   buildDownpaymentPhases,
   calculateAncillaryFees,
   calculateBtoFinances,
+  calculateBuyerStampDuty,
   calculateLegalFees,
   calculateLoanStampDuty,
+  calculateMaxLoanTenureYears,
   calculateMonthlyInstallment,
   calculateMsr,
+  clampLoanTenureYears,
   getMsrStatus,
   getSurveyFee,
   lookupEhgGrant,
@@ -37,10 +40,18 @@ describe("lookupEhgGrant", () => {
 });
 
 describe("fees", () => {
-  it("computes tiered legal fees", () => {
+  it("computes Buyer's Stamp Duty that scales with purchase price", () => {
+    expect(calculateBuyerStampDuty(180_000)).toBe(1_800);
+    expect(calculateBuyerStampDuty(360_000)).toBe(5_400);
+    expect(calculateBuyerStampDuty(450_000)).toBe(8_100);
+    expect(calculateBuyerStampDuty(600_000)).toBeGreaterThan(
+      calculateBuyerStampDuty(450_000),
+    );
+  });
+
+  it("computes tiered legal fees per Endowus/HDB schedule", () => {
     expect(calculateLegalFees(30_000)).toBe(27);
     expect(calculateLegalFees(60_000)).toBe(49);
-    // $400k: 27 + 21.6 + 204 = 252.6 → ceil 253
     expect(calculateLegalFees(400_000)).toBe(253);
   });
 
@@ -73,11 +84,27 @@ describe("downpayment allocation", () => {
     expect(split.fromCash).toBe(10_000);
   });
 
-  it("builds booking fees by flat type", () => {
-    expect(buildBookingPhase("TWO_ROOM_FLEXI").totalCash).toBe(510);
-    expect(buildBookingPhase("THREE_ROOM").totalCash).toBe(1010);
-    expect(buildBookingPhase("FOUR_ROOM").totalCash).toBe(2010);
-    expect(buildBookingPhase("FIVE_ROOM").totalCash).toBe(2010);
+  it("builds booking fees by flat type (4-room and bigger share $2,000)", () => {
+    expect(buildBookingPhase("TWO_ROOM_FLEXI").optionFee).toBe(500);
+    expect(buildBookingPhase("THREE_ROOM").optionFee).toBe(1_000);
+    expect(buildBookingPhase("FOUR_ROOM").optionFee).toBe(2_000);
+    expect(buildBookingPhase("FIVE_ROOM").optionFee).toBe(2_000);
+    expect(buildBookingPhase("EXECUTIVE").optionFee).toBe(2_000);
+    expect(buildBookingPhase("FOUR_ROOM").totalCash).toBe(2_010);
+  });
+
+  it("enforces HDB 5% / 20% downpayment schedule", () => {
+    const { agreement, keyCollection } = buildDownpaymentPhases(
+      "HDB",
+      400_000,
+      100_000,
+      50_000,
+    );
+    expect(agreement.percentOfPrice).toBe(5);
+    expect(agreement.amountDue).toBe(20_000);
+    expect(keyCollection.percentOfPrice).toBe(20);
+    expect(keyCollection.amountDue).toBe(80_000);
+    expect(keyCollection.split.fromGrant).toBe(50_000);
   });
 
   it("enforces bank 5% cash hard floor at agreement", () => {
@@ -90,6 +117,25 @@ describe("downpayment allocation", () => {
     expect(agreement.mandatoryCash).toBe(20_000);
     expect(agreement.split.fromCash).toBeGreaterThanOrEqual(20_000);
     expect(agreement.percentOfPrice).toBe(10);
+  });
+});
+
+describe("loan tenure by age", () => {
+  it("caps HDB tenure at min(25, floor(65 - avg age))", () => {
+    expect(calculateMaxLoanTenureYears("HDB", 25, 25)).toBe(25);
+    expect(calculateMaxLoanTenureYears("HDB", 45, 45)).toBe(20);
+    expect(calculateMaxLoanTenureYears("HDB", 50, 40)).toBe(20);
+  });
+
+  it("caps bank tenure at min(30, floor(65 - avg age))", () => {
+    expect(calculateMaxLoanTenureYears("BANK", 25, 25)).toBe(30);
+    expect(calculateMaxLoanTenureYears("BANK", 40, 40)).toBe(25);
+  });
+
+  it("clamps requested tenure into the allowed range", () => {
+    expect(clampLoanTenureYears(30, "HDB", 25, 25)).toBe(25);
+    expect(clampLoanTenureYears(10, "HDB", 25, 25)).toBe(10);
+    expect(clampLoanTenureYears(40, "BANK", 25, 25)).toBe(30);
   });
 });
 
@@ -122,6 +168,8 @@ describe("calculateBtoFinances", () => {
       financing: "HDB",
       combinedCpfOaBalance: 80_000,
       availableCashSavings: 50_000,
+      applicant1Age: 25,
+      applicant2Age: 25,
       loanTenureYears: 25,
       bankInterestRatePercent: 3.5,
     });
@@ -132,10 +180,33 @@ describe("calculateBtoFinances", () => {
     expect(result.netPurchasePrice).toBe(340_000);
     expect(result.loanAmount).toBe(307_500);
     expect(result.interestRatePercent).toBe(2.6);
+    expect(result.maxLoanTenureYears).toBe(25);
+    expect(result.loanTenureYears).toBe(25);
+    expect(result.averageApplicantAge).toBe(25);
     expect(result.fees.total).toBeGreaterThan(0);
     expect(calculateAncillaryFees(410_000, "FOUR_ROOM", 307_500).total).toBe(
       result.fees.total,
     );
+  });
+
+  it("clamps tenure when ages reduce the maximum", () => {
+    const result = calculateBtoFinances({
+      citizenship: "SC_SC",
+      combinedGrossMonthlyIncome: 10500,
+      flatType: "FOUR_ROOM",
+      estimatedPurchasePrice: 450_000,
+      financing: "HDB",
+      combinedCpfOaBalance: 100_000,
+      availableCashSavings: 30_000,
+      applicant1Age: 45,
+      applicant2Age: 45,
+      loanTenureYears: 25,
+      bankInterestRatePercent: 3.5,
+    });
+
+    expect(result.maxLoanTenureYears).toBe(20);
+    expect(result.loanTenureYears).toBe(20);
+    expect(result.ehgGrant).toBe(0);
   });
 
   it("throws on negative inputs", () => {
@@ -148,6 +219,8 @@ describe("calculateBtoFinances", () => {
         financing: "HDB",
         combinedCpfOaBalance: 0,
         availableCashSavings: 0,
+        applicant1Age: 25,
+        applicant2Age: 25,
         loanTenureYears: 25,
         bankInterestRatePercent: 3.5,
       }),

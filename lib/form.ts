@@ -3,10 +3,14 @@
  */
 
 import {
+  DEFAULT_APPLICANT_AGE,
   DEFAULT_BANK_INTEREST_RATE_PERCENT,
   DEFAULT_LOAN_TENURE_YEARS,
-  MAX_LOAN_TENURE_YEARS,
+  MAX_APPLICANT_AGE,
+  MIN_APPLICANT_AGE,
   MIN_LOAN_TENURE_YEARS,
+  calculateMaxLoanTenureYears,
+  clampLoanTenureYears,
   type CalculatorInputs,
   type Citizenship,
   type FinancingOption,
@@ -21,6 +25,8 @@ export interface FormState {
   financing: FinancingOption;
   combinedCpfOaBalance: string;
   availableCashSavings: string;
+  applicant1Age: string;
+  applicant2Age: string;
   loanTenureYears: string;
   bankInterestRatePercent: string;
 }
@@ -31,31 +37,45 @@ export type FormErrors = Partial<
     | "estimatedPurchasePrice"
     | "combinedCpfOaBalance"
     | "availableCashSavings"
+    | "applicant1Age"
+    | "applicant2Age"
     | "loanTenureYears"
     | "bankInterestRatePercent",
     string
   >
 >;
 
-/** Default slider / form baseline values. */
-export const DEFAULT_INCOME = 6000;
+/** Singapore dual-earner mid-20s baseline (see knowledge/endowus-bto-finance-guide.md). */
+export const DEFAULT_INCOME = 10_500;
 export const DEFAULT_PRICE = 450_000;
-export const DEFAULT_CPF_OA = 50_000;
-export const DEFAULT_CASH = 20_000;
+export const DEFAULT_CPF_OA = 100_000;
+export const DEFAULT_CASH = 30_000;
 
 /**
- * Baseline form values for Clear/reset (slider-ready defaults).
+ * Baseline form values for Clear/reset (Singapore-average sliders).
  */
 export function createDefaultFormState(): FormState {
+  const financing: FinancingOption = "HDB";
+  const applicant1Age = DEFAULT_APPLICANT_AGE;
+  const applicant2Age = DEFAULT_APPLICANT_AGE;
+  const maxTenure = calculateMaxLoanTenureYears(
+    financing,
+    applicant1Age,
+    applicant2Age,
+  );
+  const loanTenureYears = Math.min(DEFAULT_LOAN_TENURE_YEARS, maxTenure);
+
   return {
     citizenship: "SC_SC",
     combinedGrossMonthlyIncome: String(DEFAULT_INCOME),
     flatType: "FOUR_ROOM",
     estimatedPurchasePrice: String(DEFAULT_PRICE),
-    financing: "HDB",
+    financing,
     combinedCpfOaBalance: String(DEFAULT_CPF_OA),
     availableCashSavings: String(DEFAULT_CASH),
-    loanTenureYears: String(DEFAULT_LOAN_TENURE_YEARS),
+    applicant1Age: String(applicant1Age),
+    applicant2Age: String(applicant2Age),
+    loanTenureYears: String(loanTenureYears),
     bankInterestRatePercent: String(DEFAULT_BANK_INTEREST_RATE_PERCENT),
   };
 }
@@ -78,6 +98,29 @@ function parseNonNegative(
   }
 
   return { value };
+}
+
+function parseAge(
+  raw: string,
+  label: string,
+): { value: number; error?: string } {
+  const parsed = parseNonNegative(raw, label);
+  if (parsed.error) {
+    return parsed;
+  }
+
+  if (
+    !Number.isInteger(parsed.value) ||
+    parsed.value < MIN_APPLICANT_AGE ||
+    parsed.value > MAX_APPLICANT_AGE
+  ) {
+    return {
+      value: parsed.value,
+      error: `${label} must be an integer from ${MIN_APPLICANT_AGE} to ${MAX_APPLICANT_AGE}.`,
+    };
+  }
+
+  return parsed;
 }
 
 /**
@@ -116,15 +159,19 @@ export function validateFormState(form: FormState): {
   );
   if (cash.error) errors.availableCashSavings = cash.error;
 
+  const age1 = parseAge(form.applicant1Age, "Applicant 1 age");
+  if (age1.error) errors.applicant1Age = age1.error;
+
+  const age2 = parseAge(form.applicant2Age, "Applicant 2 age");
+  if (age2.error) errors.applicant2Age = age2.error;
+
   const tenure = parseNonNegative(form.loanTenureYears, "Loan tenure");
   if (tenure.error) {
     errors.loanTenureYears = tenure.error;
-  } else if (
-    !Number.isInteger(tenure.value) ||
-    tenure.value < MIN_LOAN_TENURE_YEARS ||
-    tenure.value > MAX_LOAN_TENURE_YEARS
-  ) {
-    errors.loanTenureYears = `Loan tenure must be an integer from ${MIN_LOAN_TENURE_YEARS} to ${MAX_LOAN_TENURE_YEARS} years.`;
+  } else if (!Number.isInteger(tenure.value)) {
+    errors.loanTenureYears = "Loan tenure must be a whole number of years.";
+  } else if (tenure.value < MIN_LOAN_TENURE_YEARS) {
+    errors.loanTenureYears = `Loan tenure must be at least ${MIN_LOAN_TENURE_YEARS} years.`;
   }
 
   const bankRate = parseNonNegative(
@@ -144,6 +191,13 @@ export function validateFormState(form: FormState): {
     return { errors, inputs: null };
   }
 
+  const loanTenureYears = clampLoanTenureYears(
+    tenure.value,
+    form.financing,
+    age1.value,
+    age2.value,
+  );
+
   return {
     errors,
     inputs: {
@@ -154,7 +208,9 @@ export function validateFormState(form: FormState): {
       financing: form.financing,
       combinedCpfOaBalance: cpf.value,
       availableCashSavings: cash.value,
-      loanTenureYears: tenure.value,
+      applicant1Age: age1.value,
+      applicant2Age: age2.value,
+      loanTenureYears,
       bankInterestRatePercent: bankRate.value,
     },
   };

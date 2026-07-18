@@ -15,11 +15,18 @@ import {
   calculateMsr,
   getMsrStatus,
 } from "./mortgage";
+import {
+  averageApplicantAge,
+  calculateMaxLoanTenureYears,
+  clampLoanTenureYears,
+} from "./tenure";
 import type { CalculatorInputs, CalculatorResult } from "./types";
 import {
   DEFAULT_BANK_INTEREST_RATE_PERCENT,
   HDB_INTEREST_RATE_PERCENT,
   LTV_RATIO,
+  MAX_APPLICANT_AGE,
+  MIN_APPLICANT_AGE,
 } from "./types";
 
 /**
@@ -27,12 +34,13 @@ import {
  *
  * @param inputs - Validated non-negative calculator inputs.
  * @returns Full result including grant, timeline, fees, and MSR.
- * @throws Error when required numeric fields are negative.
+ * @throws Error when required numeric fields are negative or ages are out of range.
  */
 export function calculateBtoFinances(
   inputs: CalculatorInputs,
 ): CalculatorResult {
   assertNonNegative(inputs);
+  assertApplicantAges(inputs);
 
   const scPrPremium = getScPrPremium(inputs.citizenship);
   const effectivePurchasePrice = getEffectivePurchasePrice(
@@ -42,6 +50,22 @@ export function calculateBtoFinances(
   const ehgGrant = lookupEhgGrant(inputs.combinedGrossMonthlyIncome);
   const netPurchasePrice = effectivePurchasePrice - ehgGrant;
   const loanAmount = effectivePurchasePrice * LTV_RATIO;
+
+  const avgAge = averageApplicantAge(
+    inputs.applicant1Age,
+    inputs.applicant2Age,
+  );
+  const maxLoanTenureYears = calculateMaxLoanTenureYears(
+    inputs.financing,
+    inputs.applicant1Age,
+    inputs.applicant2Age,
+  );
+  const loanTenureYears = clampLoanTenureYears(
+    inputs.loanTenureYears,
+    inputs.financing,
+    inputs.applicant1Age,
+    inputs.applicant2Age,
+  );
 
   const interestRatePercent =
     inputs.financing === "HDB"
@@ -53,7 +77,7 @@ export function calculateBtoFinances(
   const monthlyInstallment = calculateMonthlyInstallment(
     loanAmount,
     interestRatePercent,
-    inputs.loanTenureYears,
+    loanTenureYears,
   );
   const msr = calculateMsr(
     monthlyInstallment,
@@ -96,6 +120,9 @@ export function calculateBtoFinances(
     monthlyInstallment,
     msr,
     msrStatus,
+    averageApplicantAge: avgAge,
+    maxLoanTenureYears,
+    loanTenureYears,
     booking,
     agreement,
     keyCollection,
@@ -125,9 +152,27 @@ function assertNonNegative(inputs: CalculatorInputs): void {
   }
 }
 
+function assertApplicantAges(inputs: CalculatorInputs): void {
+  for (const [name, value] of [
+    ["applicant1Age", inputs.applicant1Age],
+    ["applicant2Age", inputs.applicant2Age],
+  ] as const) {
+    if (
+      !Number.isInteger(value) ||
+      value < MIN_APPLICANT_AGE ||
+      value > MAX_APPLICANT_AGE
+    ) {
+      throw new Error(
+        `[calculateBtoFinances] ${name} must be an integer from ${MIN_APPLICANT_AGE} to ${MAX_APPLICANT_AGE}, received ${value}`,
+      );
+    }
+  }
+}
+
 export { lookupEhgGrant } from "./ehg";
 export {
   calculateAncillaryFees,
+  calculateBuyerStampDuty,
   calculateLegalFees,
   calculateLoanStampDuty,
   getSurveyFee,
@@ -144,4 +189,11 @@ export {
   buildDownpaymentPhases,
   getEffectivePurchasePrice,
 } from "./downpayment";
+export {
+  averageApplicantAge,
+  calculateMaxLoanTenureYears,
+  clampLoanTenureYears,
+  getFinancingTenureCap,
+  youngerApplicantAge,
+} from "./tenure";
 export * from "./types";
