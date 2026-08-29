@@ -12,10 +12,12 @@ import {
   calculateBtoFinances,
   calculateMaxLoanTenureYears,
   clampLoanTenureYears,
+  getMinLoanTenureYears,
   lookupEhgGrant,
-  MIN_APPLICANT_AGE,
   MAX_APPLICANT_AGE,
-  MIN_LOAN_TENURE_YEARS,
+  MAX_BANK_INTEREST_RATE_PERCENT,
+  MIN_APPLICANT_AGE,
+  MIN_BANK_INTEREST_RATE_PERCENT,
   YOUNG_COUPLE_AGE_CUTOFF,
   youngerApplicantAge,
   type CalculatorResult,
@@ -39,7 +41,13 @@ import {
   validateFormState,
   type FormState,
 } from "@/lib/form";
-import { formatPercent, formatSgd } from "@/lib/format";
+import {
+  applicantAgeLabel,
+  buildPrintTitle,
+  formatGroupedNumber,
+  formatPercent,
+  formatSgd,
+} from "@/lib/format";
 import styles from "./page.module.css";
 
 const DEFAULT_TENURE_FALLBACK = 25;
@@ -74,7 +82,7 @@ const FINANCING_OPTIONS: readonly {
   {
     value: "HDB",
     label: "HDB loan",
-    detail: "2.6% p.a. · 75% LTV · max 25 yrs",
+    detail: "2.6% p.a. · 75% LTV · min 25 yrs · max 65−avg",
   },
   {
     value: "BANK",
@@ -88,8 +96,86 @@ const INCOME_MILESTONES: readonly {
   label: string;
 }[] = [
   { value: TWO_ROOM_INCOME_CEILING, label: "$7k" },
-  { value: EHG_INCOME_CEILING, label: "$9k · No EHG" },
-  { value: BTO_INCOME_CEILING, label: "$14k" },
+  { value: EHG_INCOME_CEILING, label: "$9k" },
+  { value: BTO_INCOME_CEILING, label: "$16k" },
+];
+
+/** Compact milestone label for currency sliders (e.g. 100000 → "$100k"). */
+function formatMilestoneCurrency(value: number): string {
+  if (value >= 1_000) {
+    return `$${Math.round(value / 1_000)}k`;
+  }
+  return `$${value}`;
+}
+
+/**
+ * Builds evenly spaced milestone ticks between min and max (endpoints excluded).
+ *
+ * @param min - Slider minimum.
+ * @param max - Slider maximum.
+ * @param interval - Step between markers.
+ * @param formatLabel - Label formatter for each tick value.
+ */
+function buildIntervalMilestones(
+  min: number,
+  max: number,
+  interval: number,
+  formatLabel: (value: number) => string = formatMilestoneCurrency,
+): { value: number; label: string }[] {
+  const milestones: { value: number; label: string }[] = [];
+  for (let value = min + interval; value < max; value += interval) {
+    milestones.push({ value, label: formatLabel(value) });
+  }
+  return milestones;
+}
+
+/** CPF OA: $50k ticks on the $0–$300k slider. */
+const CPF_OA_MILESTONES = buildIntervalMilestones(0, 300_000, 50_000);
+/** Cash savings: $25k ticks on the $0–$150k slider. */
+const CASH_SAVINGS_MILESTONES = buildIntervalMilestones(0, 150_000, 25_000);
+/** Purchase price: $200k ticks ($400k–$800k) on the $200k–$1M slider. */
+const PURCHASE_PRICE_MILESTONES = buildIntervalMilestones(
+  200_000,
+  1_000_000,
+  200_000,
+);
+
+const TERMS_GUIDE: readonly { term: string; meaning: string }[] = [
+  {
+    term: "Cash needed",
+    meaning:
+      "Money from your bank account / NETS — not CPF. This is what you must have ready.",
+  },
+  {
+    term: "CPF OA",
+    meaning:
+      "CPF Ordinary Account. Can pay downpayment (and some fees via CPF rules). Using OA lowers cash needed.",
+  },
+  {
+    term: "EHG",
+    meaning:
+      "Enhanced CPF Housing Grant for first-timer households (income ≤ $9,000). Applied at key collection to cut what you still owe.",
+  },
+  {
+    term: "Buyer's Stamp Duty (BSD)",
+    meaning:
+      "IRAS tax on the purchase price, due within 14 days of signing the Agreement for Lease. For BTO (under construction), OA savings can pay BSD directly if the CPF charge is lodged in time — otherwise pay cash first and claim reimbursement at key collection.",
+  },
+  {
+    term: "CPF-eligible fees",
+    meaning:
+      "OA savings can cover BSD, legal fees, CPF transaction/lodgment fees, and deed-of-assignment stamp duty. Survey fee and booking fees are cash-only.",
+  },
+  {
+    term: "MSR",
+    meaning:
+      "Mortgage Servicing Ratio — monthly installment should be ≤ 30% of gross monthly income for HDB loans.",
+  },
+  {
+    term: "Deferred Income / Staggered Downpayment",
+    meaning:
+      "Age-gated HDB schemes (typically younger applicant ≤ 30). This calculator does not change the payment schedule for them — treat results as a standard path estimate.",
+  },
 ];
 
 /**
@@ -110,7 +196,17 @@ export default function HomePage() {
     age1Preview,
     age2Preview,
   );
+  const minTenurePreview = getMinLoanTenureYears(
+    form.financing,
+    maxTenurePreview,
+  );
   const youngerAge = youngerApplicantAge(age1Preview, age2Preview);
+  const age1Label = applicantAgeLabel(form.applicant1Name, 1);
+  const age2Label = applicantAgeLabel(form.applicant2Name, 2);
+  const printTitle = buildPrintTitle(
+    form.applicant1Name,
+    form.applicant2Name,
+  );
   const previewEhg = lookupEhgGrant(incomePreview);
   const exceedsBtoCeiling = incomePreview > BTO_INCOME_CEILING;
   const flatIneligible =
@@ -223,7 +319,7 @@ export default function HomePage() {
   }
 
   const incomeHint = exceedsBtoCeiling
-    ? "Above $14,000 — not eligible for a new BTO flat"
+    ? `Above ${formatSgd(BTO_INCOME_CEILING)} — not eligible for a new BTO flat`
     : incomePreview > EHG_INCOME_CEILING
       ? "Above $9,000 — not eligible for EHG"
       : incomePreview <= 0
@@ -236,9 +332,8 @@ export default function HomePage() {
         <p className={styles.eyebrow}>Singapore · First-timer estimate</p>
         <h1 className={styles.brand}>BTO Calculator</h1>
         <p className={styles.tagline}>
-          Estimate your Enhanced CPF Housing Grant, payment timeline, stamp
-          duty, and MSR — drag sliders for a quick estimate, or type exact
-          figures when you need precision.
+          Estimate EHG, payment timeline, stamp duty, and MSR. Drag sliders for
+          a quick read, or type exact figures when you need precision.
         </p>
       </header>
 
@@ -297,6 +392,7 @@ export default function HomePage() {
               }
               editable
               prefix="$"
+              boundFormat="currency"
               milestones={INCOME_MILESTONES}
               flashMessage={incomeFlash}
               hint={incomeHint}
@@ -307,16 +403,33 @@ export default function HomePage() {
               }
             />
 
+            <div className={styles.nameRow}>
+              <NameField
+                id="name1"
+                label="Applicant 1 name"
+                value={form.applicant1Name}
+                onChange={(next) => updateField("applicant1Name", next)}
+                placeholder="e.g. John"
+              />
+              <NameField
+                id="name2"
+                label="Applicant 2 name"
+                value={form.applicant2Name}
+                onChange={(next) => updateField("applicant2Name", next)}
+                placeholder="e.g. Jane"
+              />
+            </div>
+
             <div className={styles.ageRow}>
               <AgeSelectField
                 id="age1"
-                label="Applicant 1 age"
+                label={age1Label}
                 value={age1Preview}
                 onChange={(next) => updateField("applicant1Age", String(next))}
               />
               <AgeSelectField
                 id="age2"
-                label="Applicant 2 age"
+                label={age2Label}
                 value={age2Preview}
                 onChange={(next) => updateField("applicant2Age", String(next))}
               />
@@ -340,15 +453,17 @@ export default function HomePage() {
             <SliderField
               id="price"
               label="Estimated purchase price"
-              min={150000}
+              min={200000}
               max={1000000}
               step={5000}
-              value={Number(form.estimatedPurchasePrice) || 150000}
+              value={Number(form.estimatedPurchasePrice) || 200000}
               onChange={(next) =>
                 updateField("estimatedPurchasePrice", String(next))
               }
               editable
               prefix="$"
+              boundFormat="currency"
+              milestones={PURCHASE_PRICE_MILESTONES}
               hint="Buyer's Stamp Duty scales with this price"
             />
 
@@ -390,6 +505,8 @@ export default function HomePage() {
               }
               editable
               prefix="$"
+              boundFormat="currency"
+              milestones={CPF_OA_MILESTONES}
             />
 
             <SliderField
@@ -404,22 +521,26 @@ export default function HomePage() {
               }
               editable
               prefix="$"
+              boundFormat="currency"
+              milestones={CASH_SAVINGS_MILESTONES}
             />
 
             <SliderField
               id="tenure"
               label="Loan tenure"
-              min={MIN_LOAN_TENURE_YEARS}
+              min={minTenurePreview}
               max={maxTenurePreview}
               step={1}
               value={Number(form.loanTenureYears) || DEFAULT_TENURE_FALLBACK}
               onChange={(next) => updateField("loanTenureYears", String(next))}
               editable
               suffix=" years"
+              boundFormat="years"
+              compactBounds
               hint={
                 form.financing === "HDB"
-                  ? `HDB max = shortest of 25 yrs or 65 − avg age (${maxTenurePreview} yrs)`
-                  : `Bank max = shortest of 30 yrs or 65 − avg age (${maxTenurePreview} yrs)`
+                  ? `HDB: min ${minTenurePreview} yrs · max = 65 − avg age (${maxTenurePreview} yrs)`
+                  : `Bank: min ${minTenurePreview} yrs · max = shortest of 30 yrs or 65 − avg age (${maxTenurePreview} yrs)`
               }
             />
 
@@ -427,8 +548,8 @@ export default function HomePage() {
               <SliderField
                 id="bankRate"
                 label="Bank interest rate"
-                min={1.5}
-                max={5.5}
+                min={MIN_BANK_INTEREST_RATE_PERCENT}
+                max={MAX_BANK_INTEREST_RATE_PERCENT}
                 step={0.1}
                 value={Number(form.bankInterestRatePercent) || 3.5}
                 onChange={(next) =>
@@ -440,6 +561,7 @@ export default function HomePage() {
                 editable
                 suffix="% p.a."
                 decimals={1}
+                boundFormat="percent"
               />
             ) : null}
           </div>
@@ -455,24 +577,19 @@ export default function HomePage() {
             </section>
           ) : (
             <>
-              <div className={`${styles.resultsToolbar} ${styles.printHide}`}>
-                <button
-                  type="button"
-                  className={styles.downloadPdfBtn}
-                  onClick={() => window.print()}
-                >
-                  Download PDF
-                </button>
-              </div>
               <div className={styles.printRoot} id="print-summary">
-                <p className={styles.printTitle}>BTO Financial Estimate</p>
-                <SummaryPanel
-                  result={result}
-                  exceedsBtoCeiling={exceedsBtoCeiling}
-                  flatIneligible={flatIneligible}
-                />
-                <TimelinePanel result={result} />
-                <FeesPanel result={result} />
+                <p className={styles.printTitle}>{printTitle}</p>
+                <div className={styles.resultsPinned}>
+                  <SummaryPanel
+                    result={result}
+                    exceedsBtoCeiling={exceedsBtoCeiling}
+                    flatIneligible={flatIneligible}
+                  />
+                </div>
+                <div className={styles.resultsScroll}>
+                  <TimelinePanel result={result} />
+                  <FeesPanel result={result} />
+                </div>
               </div>
             </>
           )}
@@ -487,19 +604,65 @@ export default function HomePage() {
       ) : null}
 
       <footer className={styles.footer}>
-        Estimates only — not an official HDB, CPF, or IRAS assessment. Rules
-        follow the project knowledge base and the{" "}
-        <a
-          href="https://endowus.com/insights/planning-finances-hdb-bto"
-          target="_blank"
-          rel="noreferrer"
-        >
-          Endowus BTO finance guide
-        </a>{" "}
-        (tables as of Sep 2024), plus HDB age-based tenure caps and IRAS
-        Buyer&apos;s Stamp Duty bands. Verify final amounts on your HFE letter.
+        <p className={styles.footerCredit}>Created by NexoLink</p>
+        <p>
+          Estimates only — not an official HDB, CPF, or IRAS assessment. Rules
+          follow the project knowledge base and the{" "}
+          <a
+            href="https://endowus.com/insights/planning-finances-hdb-bto"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Endowus BTO finance guide
+          </a>{" "}
+          (tables as of Sep 2024), plus HDB age-based tenure caps and IRAS
+          Buyer&apos;s Stamp Duty bands. Verify final amounts on your HFE letter.
+        </p>
+        <p className={styles.footerSources}>
+          <a
+            href="https://www.cpf.gov.sg/service/article/which-property-related-fees-can-i-use-my-cpf-savings-for"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            CPF: which property-related fees can I use my CPF savings for
+          </a>
+        </p>
       </footer>
     </main>
+  );
+}
+
+interface NameFieldProps {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+}
+
+/**
+ * Optional applicant name input used to personalize age labels and the PDF header.
+ */
+function NameField({
+  id,
+  label,
+  value,
+  onChange,
+  placeholder,
+}: NameFieldProps) {
+  return (
+    <div className={styles.nameField}>
+      <label htmlFor={id}>{label}</label>
+      <input
+        id={id}
+        className={styles.nameInput}
+        type="text"
+        autoComplete="given-name"
+        value={value}
+        placeholder={placeholder}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </div>
   );
 }
 
@@ -675,7 +838,11 @@ interface SliderFieldProps {
   prefix?: string;
   suffix?: string;
   decimals?: number;
+  /** How min/max bound labels under the track are formatted. */
+  boundFormat?: "currency" | "years" | "number" | "percent";
   milestones?: readonly { value: number; label: string }[];
+  /** Pull min/max bound labels closer to the track (no milestone row). */
+  compactBounds?: boolean;
   flashMessage?: string | null;
 }
 
@@ -699,11 +866,20 @@ function SliderField({
   prefix,
   suffix,
   decimals = 0,
+  boundFormat = "number",
   milestones,
+  compactBounds = false,
   flashMessage,
 }: SliderFieldProps) {
   const clamped = Math.min(max, Math.max(min, value));
   const percent = max === min ? 0 : ((clamped - min) / (max - min)) * 100;
+  const hasMilestones = Boolean(milestones && milestones.length > 0);
+  const shellClassName = [
+    styles.sliderShell,
+    hasMilestones ? styles.sliderShellWithMilestones : styles.sliderShellCompact,
+  ]
+    .filter(Boolean)
+    .join(" ");
   const [draft, setDraft] = useState(formatEditable(clamped, decimals));
   const [editing, setEditing] = useState(false);
   const draftDirtyRef = useRef(false);
@@ -837,7 +1013,7 @@ function SliderField({
           </output>
         )}
       </div>
-      <div className={styles.sliderShell}>
+      <div className={shellClassName}>
         <input
           id={id}
           className={styles.slider}
@@ -871,9 +1047,17 @@ function SliderField({
           </div>
         ) : null}
       </div>
-      <div className={styles.sliderBounds}>
-        <span>{formatBound(min, decimals)}</span>
-        <span>{formatBound(max, decimals)}</span>
+      <div
+        className={
+          hasMilestones
+            ? styles.sliderBoundsWithMilestones
+            : compactBounds
+              ? styles.sliderBoundsCompact
+              : styles.sliderBounds
+        }
+      >
+        <span>{formatBound(min, decimals, boundFormat)}</span>
+        <span>{formatBound(max, decimals, boundFormat)}</span>
       </div>
       {flashMessage ? (
         <p className={`${styles.flashAlert} ${styles.flashAlertActive}`} role="status">
@@ -891,11 +1075,18 @@ function SliderField({
   );
 }
 
+/**
+ * Formats a slider draft value with thousands separators for readability.
+ *
+ * @param value - Numeric slider value.
+ * @param decimals - Decimal places to keep.
+ * @returns Grouped number string (e.g. `8,000` or `3.5`).
+ */
 function formatEditable(value: number, decimals: number): string {
   if (decimals > 0) {
-    return value.toFixed(decimals);
+    return formatGroupedNumber(value, decimals);
   }
-  return String(Math.round(value));
+  return formatGroupedNumber(Math.round(value), 0);
 }
 
 function snapToStep(
@@ -911,13 +1102,28 @@ function snapToStep(
   return Number(snapped.toFixed(precision));
 }
 
-function formatBound(value: number, decimals: number): string {
+function formatBound(
+  value: number,
+  decimals: number,
+  boundFormat: "currency" | "years" | "number" | "percent",
+): string {
+  if (boundFormat === "years") {
+    return `${value} years`;
+  }
+
+  if (boundFormat === "currency") {
+    return formatSgd(value, decimals);
+  }
+
+  if (boundFormat === "percent") {
+    const rendered = decimals > 0 ? value.toFixed(decimals) : String(value);
+    return `${rendered}%`;
+  }
+
   if (decimals > 0) {
     return value.toFixed(decimals);
   }
-  if (value >= 1000) {
-    return formatSgd(value);
-  }
+
   return String(value);
 }
 
@@ -950,12 +1156,22 @@ function SummaryPanel({
 
   return (
     <section className={styles.panel} aria-labelledby="summary-heading">
-      <h2 id="summary-heading">Summary</h2>
+      <div className={styles.panelHead}>
+        <h2 id="summary-heading">Summary</h2>
+        <button
+          type="button"
+          className={`${styles.downloadPdfBtn} ${styles.printHide}`}
+          onClick={() => window.print()}
+        >
+          Download PDF
+        </button>
+      </div>
 
       {exceedsBtoCeiling ? (
         <p className={`${styles.alert} ${styles.alertFail}`} role="alert">
-          Household income exceeds the $14,000 BTO income ceiling. You are not
-          eligible to buy a new BTO flat under current HDB rules.
+          Household income exceeds the {formatSgd(BTO_INCOME_CEILING)} BTO income
+          ceiling. You are not eligible to buy a new BTO flat under current HDB
+          rules.
         </p>
       ) : null}
 
@@ -975,6 +1191,9 @@ function SummaryPanel({
           <span className={styles.metricValue}>
             {formatSgd(result.monthlyInstallment)}
           </span>
+          <span className={styles.metricSubvalue}>
+            {formatSgd(result.monthlyInstallment / 2)} per pax
+          </span>
         </div>
         <div className={styles.metric}>
           <span className={styles.metricLabel}>Net purchase price</span>
@@ -989,7 +1208,7 @@ function SummaryPanel({
         <div className={styles.metric}>
           <span className={styles.metricLabel}>Total cash needed</span>
           <span className={styles.metricValue}>
-            {formatSgd(result.totalCashRequired)}
+            {formatSgd(result.totalCashRequired, 2)}
           </span>
         </div>
         <div className={styles.metric}>
@@ -1024,7 +1243,7 @@ function SummaryPanel({
             <span>Loan tenure</span>
             <InfoTip
               label="Tenure formula"
-              text="Max tenure = shortest of financing cap (HDB 25 / bank 30) and floor(65 − average applicant age)."
+              text="HDB: min 25 yrs, max = floor(65 − average applicant age). Bank: min 5 yrs, max = shortest of 30 and floor(65 − average applicant age)."
             />
           </span>
           <span className={styles.metricValue}>
@@ -1037,7 +1256,9 @@ function SummaryPanel({
           </span>
         </div>
         <div className={styles.metric}>
-          <span className={styles.metricLabel}>Fees &amp; stamp duty</span>
+          <span className={styles.metricLabel}>
+            Misc fees &amp; stamp duty
+          </span>
           <span className={styles.metricValue}>
             {formatSgd(result.fees.total, 2)}
           </span>
@@ -1066,8 +1287,8 @@ function SummaryPanel({
 
       {result.cashShortfall > 0 ? (
         <p className={styles.alert}>
-          Cash shortfall of {formatSgd(result.cashShortfall)} — you need{" "}
-          {formatSgd(result.totalCashRequired)} across all payment phases.
+          Cash shortfall of {formatSgd(result.cashShortfall, 2)} — you need{" "}
+          {formatSgd(result.totalCashRequired, 2)} across all payment phases.
         </p>
       ) : null}
     </section>
@@ -1133,21 +1354,63 @@ function InfoTip({ label, text }: { label: string; text: string }) {
   );
 }
 
+/**
+ * One signed row in the payment timeline (+ due / − covered).
+ */
+function PhaseRow({
+  label,
+  amount,
+  sign,
+  fractionDigits = 0,
+}: {
+  label: string;
+  amount: number;
+  sign: "plus" | "minus";
+  fractionDigits?: number;
+}) {
+  const prefix = sign === "plus" ? "+" : "−";
+  return (
+    <div className={sign === "plus" ? styles.phaseDebit : styles.phaseCredit}>
+      <span>
+        <span className={styles.phaseSign} aria-hidden="true">
+          {prefix}
+        </span>
+        {label}
+      </span>
+      <span>
+        {prefix}
+        {formatSgd(amount, fractionDigits)}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Milestone cash/CPF timeline with +/− rows and a plain-English terms guide.
+ *
+ * @param result - Full calculator output for the current inputs.
+ */
 function TimelinePanel({ result }: { result: CalculatorResult }) {
+  const agreementFeeCpf =
+    result.fees.splits.buyerStampDuty.fromCpf +
+    result.fees.splits.legalFees.fromCpf +
+    result.fees.splits.cpfTransactionAndLodgmentFees.fromCpf;
   const agreementCash =
-    result.agreement.split.fromCash +
-    result.fees.buyerStampDuty +
-    result.fees.legalFees;
+    result.agreement.split.fromCash + result.fees.agreementPhaseCash;
+  const keyCollectionFeeCpf = result.fees.splits.loanStampDuty.fromCpf;
   const keyCollectionCash =
-    result.keyCollection.split.fromCash + result.fees.surveyFee;
+    result.keyCollection.split.fromCash + result.fees.keyCollectionPhaseCash;
+  // Same all-phases total as result.totalCashRequired (Summary).
   const cashAcrossPhases =
     result.booking.totalCash + agreementCash + keyCollectionCash;
+  const totalCpfUsed = result.totalCpfUsed;
 
   return (
     <section className={styles.panel} aria-labelledby="timeline-heading">
       <h2 id="timeline-heading">Payment timeline</h2>
       <p className={styles.timelineIntro}>
-        Cash and CPF due at each milestone — from booking to key collection.
+        Bold underlined totals are cash from your pocket. Lines marked − are
+        covered by CPF or grants so you need less cash.
       </p>
       <ol className={styles.phaseList}>
         <li className={styles.phase}>
@@ -1159,16 +1422,19 @@ function TimelinePanel({ result }: { result: CalculatorResult }) {
             <h3 className={styles.phaseTitle}>Flat booking</h3>
             <p className={styles.phaseMeta}>Immediate · cash / NETS only</p>
             <div className={styles.phaseRows}>
-              <div>
-                <span>Option fee</span>
-                <span>{formatSgd(result.booking.optionFee)}</span>
-              </div>
-              <div>
-                <span>Application fee</span>
-                <span>{formatSgd(result.booking.applicationFee)}</span>
-              </div>
+              <p className={styles.phaseGroupLabel}>Due (+)</p>
+              <PhaseRow
+                label="Option fee"
+                amount={result.booking.optionFee}
+                sign="plus"
+              />
+              <PhaseRow
+                label="Application fee"
+                amount={result.booking.applicationFee}
+                sign="plus"
+              />
               <div className={styles.phaseTotal}>
-                <span>Cash due</span>
+                <span>Cash needed this phase</span>
                 <span>{formatSgd(result.booking.totalCash)}</span>
               </div>
             </div>
@@ -1187,30 +1453,75 @@ function TimelinePanel({ result }: { result: CalculatorResult }) {
               {formatSgd(result.agreement.amountDue)})
             </p>
             <div className={styles.phaseRows}>
-              {result.agreement.mandatoryCash !== undefined ? (
-                <div>
-                  <span>Mandatory cash (5%)</span>
-                  <span>{formatSgd(result.agreement.mandatoryCash)}</span>
-                </div>
+              <p className={styles.phaseGroupLabel}>Due (+)</p>
+              <PhaseRow
+                label={`${result.agreement.percentOfPrice}% downpayment`}
+                amount={result.agreement.amountDue}
+                sign="plus"
+              />
+              <PhaseRow
+                label="Buyer's Stamp Duty"
+                amount={result.fees.buyerStampDuty}
+                sign="plus"
+              />
+              <PhaseRow
+                label="Legal fees (excl. GST)"
+                amount={result.fees.legalFees}
+                sign="plus"
+              />
+              <PhaseRow
+                label="CPF transaction & lodgment fees"
+                amount={result.fees.cpfTransactionAndLodgmentFees}
+                sign="plus"
+                fractionDigits={2}
+              />
+              {result.agreement.split.fromCpf > 0 ||
+              agreementFeeCpf > 0 ? (
+                <>
+                  <p className={styles.phaseGroupLabel}>Covered by (−)</p>
+                  {result.agreement.split.fromCpf > 0 ? (
+                    <PhaseRow
+                      label="CPF OA (downpayment)"
+                      amount={result.agreement.split.fromCpf}
+                      sign="minus"
+                    />
+                  ) : null}
+                  {result.fees.splits.buyerStampDuty.fromCpf > 0 ? (
+                    <PhaseRow
+                      label="CPF OA (Buyer's Stamp Duty)"
+                      amount={result.fees.splits.buyerStampDuty.fromCpf}
+                      sign="minus"
+                    />
+                  ) : null}
+                  {result.fees.splits.legalFees.fromCpf > 0 ? (
+                    <PhaseRow
+                      label="CPF OA (legal fees)"
+                      amount={result.fees.splits.legalFees.fromCpf}
+                      sign="minus"
+                    />
+                  ) : null}
+                  {result.fees.splits.cpfTransactionAndLodgmentFees.fromCpf >
+                  0 ? (
+                    <PhaseRow
+                      label="CPF OA (transaction & lodgment)"
+                      amount={
+                        result.fees.splits.cpfTransactionAndLodgmentFees.fromCpf
+                      }
+                      sign="minus"
+                      fractionDigits={2}
+                    />
+                  ) : null}
+                </>
               ) : null}
-              <div>
-                <span>From CPF OA</span>
-                <span>{formatSgd(result.agreement.split.fromCpf)}</span>
-              </div>
-              <div>
-                <span>From cash</span>
-                <span>{formatSgd(result.agreement.split.fromCash)}</span>
-              </div>
-              <div>
-                <span>Buyer&apos;s Stamp Duty</span>
-                <span>{formatSgd(result.fees.buyerStampDuty)}</span>
-              </div>
-              <div>
-                <span>Legal fees (excl. GST)</span>
-                <span>{formatSgd(result.fees.legalFees)}</span>
-              </div>
+              {result.agreement.mandatoryCash !== undefined &&
+              result.agreement.mandatoryCash > 0 ? (
+                <p className={styles.phaseNote}>
+                  Bank path: {formatSgd(result.agreement.mandatoryCash)} of the
+                  downpayment must be cash (not CPF).
+                </p>
+              ) : null}
               <div className={styles.phaseTotal}>
-                <span>Cash due this phase</span>
+                <span>Cash needed this phase</span>
                 <span>{formatSgd(agreementCash)}</span>
               </div>
             </div>
@@ -1228,24 +1539,51 @@ function TimelinePanel({ result }: { result: CalculatorResult }) {
               {formatSgd(result.keyCollection.amountDue)})
             </p>
             <div className={styles.phaseRows}>
-              <div>
-                <span>From EHG grant</span>
-                <span>{formatSgd(result.keyCollection.split.fromGrant)}</span>
-              </div>
-              <div>
-                <span>From CPF OA</span>
-                <span>{formatSgd(result.keyCollection.split.fromCpf)}</span>
-              </div>
-              <div>
-                <span>From cash</span>
-                <span>{formatSgd(result.keyCollection.split.fromCash)}</span>
-              </div>
-              <div>
-                <span>Survey fee</span>
-                <span>{formatSgd(result.fees.surveyFee, 2)}</span>
-              </div>
+              <p className={styles.phaseGroupLabel}>Due (+)</p>
+              <PhaseRow
+                label={`${result.keyCollection.percentOfPrice}% remaining`}
+                amount={result.keyCollection.amountDue}
+                sign="plus"
+              />
+              <PhaseRow
+                label="Survey fee"
+                amount={result.fees.surveyFee}
+                sign="plus"
+                fractionDigits={2}
+              />
+              <PhaseRow
+                label="Deed of Assignment stamp duty"
+                amount={result.fees.loanStampDuty}
+                sign="plus"
+              />
+              {result.keyCollection.split.fromGrant > 0 ||
+              result.keyCollection.split.fromCpf > 0 ||
+              keyCollectionFeeCpf > 0 ? (
+                <p className={styles.phaseGroupLabel}>Covered by (−)</p>
+              ) : null}
+              {result.keyCollection.split.fromGrant > 0 ? (
+                <PhaseRow
+                  label="EHG grant"
+                  amount={result.keyCollection.split.fromGrant}
+                  sign="minus"
+                />
+              ) : null}
+              {result.keyCollection.split.fromCpf > 0 ? (
+                <PhaseRow
+                  label="CPF OA (downpayment)"
+                  amount={result.keyCollection.split.fromCpf}
+                  sign="minus"
+                />
+              ) : null}
+              {result.fees.splits.loanStampDuty.fromCpf > 0 ? (
+                <PhaseRow
+                  label="CPF OA (deed stamp duty)"
+                  amount={result.fees.splits.loanStampDuty.fromCpf}
+                  sign="minus"
+                />
+              ) : null}
               <div className={styles.phaseTotal}>
-                <span>Cash due this phase</span>
+                <span>Cash needed this phase</span>
                 <span>{formatSgd(keyCollectionCash, 2)}</span>
               </div>
             </div>
@@ -1255,37 +1593,102 @@ function TimelinePanel({ result }: { result: CalculatorResult }) {
 
       <div className={styles.timelineRollup}>
         <div>
-          <span>Cash across all phases</span>
+          <span>Total cash needed</span>
           <strong>{formatSgd(cashAcrossPhases, 2)}</strong>
         </div>
         <div>
           <span>CPF used (OA)</span>
-          <strong>{formatSgd(result.totalCpfUsed)}</strong>
+          <strong>{formatSgd(totalCpfUsed)}</strong>
         </div>
         <div>
           <span>EHG applied at keys</span>
           <strong>{formatSgd(result.keyCollection.split.fromGrant)}</strong>
         </div>
       </div>
+
+      <details className={styles.termsGuide}>
+        <summary>FAQ — what these numbers mean</summary>
+        <dl>
+          {TERMS_GUIDE.map((entry) => (
+            <div key={entry.term}>
+              <dt>{entry.term}</dt>
+              <dd>{entry.meaning}</dd>
+            </div>
+          ))}
+        </dl>
+      </details>
     </section>
   );
 }
 
+/**
+ * Full ancillary fee list (BSD, legal, survey, loan stamp duty).
+ *
+ * @param result - Calculator result containing fee breakdowns.
+ */
 function FeesPanel({ result }: { result: CalculatorResult }) {
+  const cpfEligibleTotal =
+    result.fees.splits.buyerStampDuty.fromCpf +
+    result.fees.splits.legalFees.fromCpf +
+    result.fees.splits.cpfTransactionAndLodgmentFees.fromCpf +
+    result.fees.splits.loanStampDuty.fromCpf;
+
   return (
     <section className={styles.panel} aria-labelledby="fees-heading">
-      <h2 id="fees-heading">Fees &amp; stamp duty</h2>
+      <h2 id="fees-heading">Misc fees &amp; stamp duty breakdown</h2>
+      <p className={styles.timelineIntro}>
+        CPF OA can offset BSD, legal fees, CPF transaction/lodgment fees, and
+        deed-of-assignment stamp duty when a CPF charge is lodged. Survey and
+        booking fees remain cash-only.
+      </p>
       <div className={styles.feeList}>
         <div>
           <span>
             Buyer&apos;s Stamp Duty
             <em className={styles.feeNote}>scales with purchase price</em>
           </span>
-          <span>{formatSgd(result.fees.buyerStampDuty)}</span>
+          <span>
+            {formatSgd(result.fees.buyerStampDuty)}
+            {result.fees.splits.buyerStampDuty.fromCpf > 0 ? (
+              <em className={styles.feeNote}>
+                {" "}
+                · {formatSgd(result.fees.splits.buyerStampDuty.fromCpf)} from
+                CPF
+              </em>
+            ) : null}
+          </span>
         </div>
         <div>
           <span>HDB legal fees (excl. GST)</span>
-          <span>{formatSgd(result.fees.legalFees)}</span>
+          <span>
+            {formatSgd(result.fees.legalFees)}
+            {result.fees.splits.legalFees.fromCpf > 0 ? (
+              <em className={styles.feeNote}>
+                {" "}
+                · {formatSgd(result.fees.splits.legalFees.fromCpf)} from CPF
+              </em>
+            ) : null}
+          </span>
+        </div>
+        <div>
+          <span>
+            CPF transaction &amp; lodgment fees
+            <em className={styles.feeNote}>SLA + bank handling</em>
+          </span>
+          <span>
+            {formatSgd(result.fees.cpfTransactionAndLodgmentFees, 2)}
+            {result.fees.splits.cpfTransactionAndLodgmentFees.fromCpf > 0 ? (
+              <em className={styles.feeNote}>
+                {" "}
+                ·{" "}
+                {formatSgd(
+                  result.fees.splits.cpfTransactionAndLodgmentFees.fromCpf,
+                  2,
+                )}{" "}
+                from CPF
+              </em>
+            ) : null}
+          </span>
         </div>
         <div>
           <span>Survey fee</span>
@@ -1296,12 +1699,26 @@ function FeesPanel({ result }: { result: CalculatorResult }) {
             Deed of Assignment stamp duty
             <em className={styles.feeNote}>0.4% of loan · max $500</em>
           </span>
-          <span>{formatSgd(result.fees.loanStampDuty)}</span>
+          <span>
+            {formatSgd(result.fees.loanStampDuty)}
+            {result.fees.splits.loanStampDuty.fromCpf > 0 ? (
+              <em className={styles.feeNote}>
+                {" "}
+                · {formatSgd(result.fees.splits.loanStampDuty.fromCpf)} from CPF
+              </em>
+            ) : null}
+          </span>
         </div>
         <div className={styles.feeTotal}>
           <span>Total fees</span>
           <span>{formatSgd(result.fees.total, 2)}</span>
         </div>
+        {cpfEligibleTotal > 0 ? (
+          <div className={styles.feeTotal}>
+            <span>Paid from CPF OA</span>
+            <span>{formatSgd(cpfEligibleTotal, 2)}</span>
+          </div>
+        ) : null}
       </div>
     </section>
   );

@@ -8,7 +8,7 @@ import type { FlatType } from "./calculations/types";
 export const TWO_ROOM_INCOME_CEILING = 7_000;
 
 /** Core BTO household income ceiling (SGD / month). */
-export const BTO_INCOME_CEILING = 14_000;
+export const BTO_INCOME_CEILING = 16_000;
 
 /** Enhanced CPF Housing Grant income ceiling (SGD / month). */
 export const EHG_INCOME_CEILING = 9_000;
@@ -135,7 +135,7 @@ export function getFlatDisableReason(
  *
  * @param currentFlatType - Currently selected flat type.
  * @param combinedGrossMonthlyIncome - Household gross monthly income.
- * @returns Eligible flat type, or null when none are eligible (income > $14k).
+ * @returns Eligible flat type, or null when none are eligible (income > $16k).
  */
 export function resolveEligibleFlatType(
   currentFlatType: FlatType,
