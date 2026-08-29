@@ -70,7 +70,7 @@ export function calculateBtoFinances(
   const interestRatePercent =
     inputs.financing === "HDB"
       ? HDB_INTEREST_RATE_PERCENT
-      : inputs.bankInterestRatePercent > 0
+      : Number.isFinite(inputs.bankInterestRatePercent)
         ? inputs.bankInterestRatePercent
         : DEFAULT_BANK_INTEREST_RATE_PERCENT;
 
@@ -93,21 +93,32 @@ export function calculateBtoFinances(
     ehgGrant,
   );
 
-  const totalCashRequired =
-    booking.totalCash +
-    agreement.split.fromCash +
-    keyCollection.split.fromCash;
-  const totalCpfUsed =
-    agreement.split.fromCpf + keyCollection.split.fromCpf;
-  const cashShortfall = Math.max(
-    totalCashRequired - inputs.availableCashSavings,
-    0,
-  );
-
   const fees = calculateAncillaryFees(
     effectivePurchasePrice,
     inputs.flatType,
     loanAmount,
+    agreement.split.remainingCpfAfter,
+    keyCollection.split.remainingCpfAfter,
+  );
+
+  const totalCashRequired =
+    booking.totalCash +
+    agreement.split.fromCash +
+    keyCollection.split.fromCash +
+    fees.agreementPhaseCash +
+    fees.keyCollectionPhaseCash;
+
+  const totalCpfUsed =
+    agreement.split.fromCpf +
+    keyCollection.split.fromCpf +
+    fees.splits.buyerStampDuty.fromCpf +
+    fees.splits.legalFees.fromCpf +
+    fees.splits.cpfTransactionAndLodgmentFees.fromCpf +
+    fees.splits.loanStampDuty.fromCpf;
+
+  const cashShortfall = Math.max(
+    totalCashRequired - inputs.availableCashSavings,
+    0,
   );
 
   return {
@@ -172,7 +183,10 @@ function assertApplicantAges(inputs: CalculatorInputs): void {
 export { lookupEhgGrant } from "./ehg";
 export {
   calculateAncillaryFees,
+  allocateFeeFromCpf,
+  buildCashOnlyFeeSplit,
   calculateBuyerStampDuty,
+  calculateCpfTransactionAndLodgmentFees,
   calculateLegalFees,
   calculateLoanStampDuty,
   getSurveyFee,
@@ -194,6 +208,8 @@ export {
   calculateMaxLoanTenureYears,
   clampLoanTenureYears,
   getFinancingTenureCap,
+  getFinancingTenureFloor,
+  getMinLoanTenureYears,
   youngerApplicantAge,
 } from "./tenure";
 export * from "./types";

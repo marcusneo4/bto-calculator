@@ -7,15 +7,18 @@ import {
   DEFAULT_BANK_INTEREST_RATE_PERCENT,
   DEFAULT_LOAN_TENURE_YEARS,
   MAX_APPLICANT_AGE,
+  MAX_BANK_INTEREST_RATE_PERCENT,
   MIN_APPLICANT_AGE,
-  MIN_LOAN_TENURE_YEARS,
+  MIN_BANK_INTEREST_RATE_PERCENT,
   calculateMaxLoanTenureYears,
   clampLoanTenureYears,
+  getMinLoanTenureYears,
   type CalculatorInputs,
   type Citizenship,
   type FinancingOption,
   type FlatType,
 } from "./calculations";
+import { applicantAgeLabel } from "./format";
 
 export interface FormState {
   citizenship: Citizenship;
@@ -25,6 +28,8 @@ export interface FormState {
   financing: FinancingOption;
   combinedCpfOaBalance: string;
   availableCashSavings: string;
+  applicant1Name: string;
+  applicant2Name: string;
   applicant1Age: string;
   applicant2Age: string;
   loanTenureYears: string;
@@ -73,6 +78,8 @@ export function createDefaultFormState(): FormState {
     financing,
     combinedCpfOaBalance: String(DEFAULT_CPF_OA),
     availableCashSavings: String(DEFAULT_CASH),
+    applicant1Name: "",
+    applicant2Name: "",
     applicant1Age: String(applicant1Age),
     applicant2Age: String(applicant2Age),
     loanTenureYears: String(loanTenureYears),
@@ -159,19 +166,29 @@ export function validateFormState(form: FormState): {
   );
   if (cash.error) errors.availableCashSavings = cash.error;
 
-  const age1 = parseAge(form.applicant1Age, "Applicant 1 age");
+  const age1Label = applicantAgeLabel(form.applicant1Name, 1);
+  const age2Label = applicantAgeLabel(form.applicant2Name, 2);
+
+  const age1 = parseAge(form.applicant1Age, age1Label);
   if (age1.error) errors.applicant1Age = age1.error;
 
-  const age2 = parseAge(form.applicant2Age, "Applicant 2 age");
+  const age2 = parseAge(form.applicant2Age, age2Label);
   if (age2.error) errors.applicant2Age = age2.error;
+
+  const maxTenure = calculateMaxLoanTenureYears(
+    form.financing,
+    age1.value || MIN_APPLICANT_AGE,
+    age2.value || MIN_APPLICANT_AGE,
+  );
+  const minTenure = getMinLoanTenureYears(form.financing, maxTenure);
 
   const tenure = parseNonNegative(form.loanTenureYears, "Loan tenure");
   if (tenure.error) {
     errors.loanTenureYears = tenure.error;
   } else if (!Number.isInteger(tenure.value)) {
     errors.loanTenureYears = "Loan tenure must be a whole number of years.";
-  } else if (tenure.value < MIN_LOAN_TENURE_YEARS) {
-    errors.loanTenureYears = `Loan tenure must be at least ${MIN_LOAN_TENURE_YEARS} years.`;
+  } else if (tenure.value < minTenure) {
+    errors.loanTenureYears = `Loan tenure must be at least ${minTenure} years.`;
   }
 
   const bankRate = parseNonNegative(
@@ -181,9 +198,10 @@ export function validateFormState(form: FormState): {
   if (form.financing === "BANK") {
     if (bankRate.error) {
       errors.bankInterestRatePercent = bankRate.error;
-    } else if (bankRate.value === 0) {
-      errors.bankInterestRatePercent =
-        "Bank interest rate must be greater than 0.";
+    } else if (bankRate.value < MIN_BANK_INTEREST_RATE_PERCENT) {
+      errors.bankInterestRatePercent = `Bank interest rate must be at least ${MIN_BANK_INTEREST_RATE_PERCENT}%.`;
+    } else if (bankRate.value > MAX_BANK_INTEREST_RATE_PERCENT) {
+      errors.bankInterestRatePercent = `Bank interest rate cannot exceed ${MAX_BANK_INTEREST_RATE_PERCENT}%.`;
     }
   }
 

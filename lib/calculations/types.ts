@@ -73,7 +73,19 @@ export interface DownpaymentPhase {
 }
 
 /**
- * Ancillary acquisition fees.
+ * CPF vs cash split for a single fee line item.
+ */
+export interface FeePaymentSplit {
+  amount: number;
+  fromCpf: number;
+  fromCash: number;
+}
+
+/**
+ * Ancillary acquisition fees with CPF OA allocation per CPF Board rules.
+ *
+ * CPF-eligible (BTO / under construction): BSD, legal fees, transaction &
+ * lodgment fees, and deed-of-assignment stamp duty. Survey fee is cash-only.
  */
 export interface AncillaryFees {
   /** Buyer's Stamp Duty (BSD) on purchase price — paid at Agreement for Lease. */
@@ -83,7 +95,21 @@ export interface AncillaryFees {
   surveyFee: number;
   /** Deed of Assignment stamp duty: 0.4% of loan, capped at $500. */
   loanStampDuty: number;
+  /** SLA lodgment + lawyer bank transaction fees for CPF disbursement. */
+  cpfTransactionAndLodgmentFees: number;
   total: number;
+  /** Per-line CPF vs cash splits after sequential OA allocation. */
+  splits: {
+    buyerStampDuty: FeePaymentSplit;
+    legalFees: FeePaymentSplit;
+    surveyFee: FeePaymentSplit;
+    loanStampDuty: FeePaymentSplit;
+    cpfTransactionAndLodgmentFees: FeePaymentSplit;
+  };
+  /** Cash still needed for agreement-phase fees (after CPF offsets). */
+  agreementPhaseCash: number;
+  /** Cash still needed for key-collection fees (after CPF offsets). */
+  keyCollectionPhaseCash: number;
 }
 
 /** MSR affordability status. */
@@ -119,23 +145,37 @@ export interface CalculatorResult {
 
 export const HDB_INTEREST_RATE_PERCENT = 2.6;
 export const DEFAULT_BANK_INTEREST_RATE_PERCENT = 3.5;
+/** Bank interest rate slider floor (percent p.a.). */
+export const MIN_BANK_INTEREST_RATE_PERCENT = 0;
+/** Bank interest rate slider ceiling (percent p.a.). */
+export const MAX_BANK_INTEREST_RATE_PERCENT = 7;
 /** Default applicant ages (young first-timer couple baseline). */
 export const DEFAULT_APPLICANT_AGE = 25;
 export const MIN_APPLICANT_AGE = 21;
 export const MAX_APPLICANT_AGE = 65;
-/** HDB loan absolute tenure cap (years). */
+/**
+ * Legacy HDB financing label cap (years). HDB slider max is age-based only:
+ * floor(65 − average applicant age). Kept for bank-cap helpers / copy.
+ */
 export const HDB_MAX_LOAN_TENURE_YEARS = 25;
 /** Bank loan absolute tenure cap for HDB flats (years). */
 export const BANK_MAX_LOAN_TENURE_YEARS = 30;
 /** Loans are sized to finish by this age under the standard LTV path. */
 export const LOAN_AGE_CEILING = 65;
 export const DEFAULT_LOAN_TENURE_YEARS = 25;
+/** Bank (and absolute fallback) minimum loan tenure when age allows it. */
 export const MIN_LOAN_TENURE_YEARS = 5;
-/** Absolute UI slider ceiling (bank path); HDB clamps lower via tenure helpers. */
-export const MAX_LOAN_TENURE_YEARS = BANK_MAX_LOAN_TENURE_YEARS;
+/** HDB pathway minimum tenure (clamped down when age max is lower). */
+export const HDB_MIN_LOAN_TENURE_YEARS = 25;
+/** Absolute UI slider ceiling — youngest couple age-based HDB max is 65−21. */
+export const MAX_LOAN_TENURE_YEARS = LOAN_AGE_CEILING - MIN_APPLICANT_AGE;
 export const MSR_LIMIT = 0.3;
 export const LTV_RATIO = 0.75;
 export const APPLICATION_FEE = 10;
 export const SC_PR_PREMIUM = 10_000;
+/** SLA lodgment fee for CPF charge registration (approx.). */
+export const CPF_LODGMENT_FEE = 38.3;
+/** Lawyer-appointed bank transaction fee for CPF disbursement (approx.). */
+export const CPF_BANK_TRANSACTION_FEE = 54;
 /** Younger-applicant age cutoff for Deferred Income / Staggered Downpayment hints. */
 export const YOUNG_COUPLE_AGE_CUTOFF = 30;

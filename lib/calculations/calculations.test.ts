@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   allocateCpfThenCash,
+  allocateFeeFromCpf,
   allocateGrantCpfThenCash,
   buildBookingPhase,
+  buildCashOnlyFeeSplit,
   buildDownpaymentPhases,
   calculateAncillaryFees,
   calculateBtoFinances,
   calculateBuyerStampDuty,
+  calculateCpfTransactionAndLodgmentFees,
   calculateLegalFees,
   calculateLoanStampDuty,
   calculateMaxLoanTenureYears,
@@ -67,6 +70,40 @@ describe("fees", () => {
     expect(calculateLoanStampDuty(100_000)).toBe(400);
     expect(calculateLoanStampDuty(200_000)).toBe(500);
   });
+
+  it("returns CPF transaction and lodgment fee estimate", () => {
+    expect(calculateCpfTransactionAndLodgmentFees()).toBeCloseTo(92.3, 1);
+  });
+
+  it("allocates CPF to eligible fees before cash", () => {
+    const { split, remainingCpf } = allocateFeeFromCpf(10_000, 6_000);
+    expect(split.fromCpf).toBe(6_000);
+    expect(split.fromCash).toBe(4_000);
+    expect(remainingCpf).toBe(0);
+  });
+
+  it("keeps survey fee as cash-only", () => {
+    const split = buildCashOnlyFeeSplit(299.75);
+    expect(split.fromCpf).toBe(0);
+    expect(split.fromCash).toBe(299.75);
+  });
+
+  it("allocates CPF across agreement-phase fees after downpayment", () => {
+    const fees = calculateAncillaryFees(400_000, "FOUR_ROOM", 300_000, 50_000, 0);
+    expect(fees.splits.buyerStampDuty.fromCpf).toBeGreaterThan(0);
+    expect(fees.splits.legalFees.fromCpf).toBeGreaterThan(0);
+    expect(fees.splits.surveyFee.fromCpf).toBe(0);
+    expect(fees.agreementPhaseCash).toBeLessThan(
+      fees.buyerStampDuty + fees.legalFees + fees.cpfTransactionAndLodgmentFees,
+    );
+  });
+
+  it("allocates remaining CPF to loan stamp duty at key collection", () => {
+    const fees = calculateAncillaryFees(400_000, "FOUR_ROOM", 300_000, 0, 500);
+    expect(fees.splits.loanStampDuty.fromCpf).toBe(500);
+    expect(fees.splits.loanStampDuty.fromCash).toBe(0);
+    expect(fees.keyCollectionPhaseCash).toBe(fees.surveyFee);
+  });
 });
 
 describe("downpayment allocation", () => {
@@ -121,8 +158,8 @@ describe("downpayment allocation", () => {
 });
 
 describe("loan tenure by age", () => {
-  it("caps HDB tenure at min(25, floor(65 - avg age))", () => {
-    expect(calculateMaxLoanTenureYears("HDB", 25, 25)).toBe(25);
+  it("sets HDB max to floor(65 - avg age)", () => {
+    expect(calculateMaxLoanTenureYears("HDB", 25, 25)).toBe(40);
     expect(calculateMaxLoanTenureYears("HDB", 45, 45)).toBe(20);
     expect(calculateMaxLoanTenureYears("HDB", 50, 40)).toBe(20);
   });
@@ -133,9 +170,12 @@ describe("loan tenure by age", () => {
   });
 
   it("clamps requested tenure into the allowed range", () => {
-    expect(clampLoanTenureYears(30, "HDB", 25, 25)).toBe(25);
-    expect(clampLoanTenureYears(10, "HDB", 25, 25)).toBe(10);
+    expect(clampLoanTenureYears(30, "HDB", 25, 25)).toBe(30);
+    expect(clampLoanTenureYears(10, "HDB", 25, 25)).toBe(25);
+    expect(clampLoanTenureYears(45, "HDB", 25, 25)).toBe(40);
+    expect(clampLoanTenureYears(10, "HDB", 45, 45)).toBe(20);
     expect(clampLoanTenureYears(40, "BANK", 25, 25)).toBe(30);
+    expect(clampLoanTenureYears(3, "BANK", 25, 25)).toBe(5);
   });
 });
 
@@ -180,13 +220,31 @@ describe("calculateBtoFinances", () => {
     expect(result.netPurchasePrice).toBe(340_000);
     expect(result.loanAmount).toBe(307_500);
     expect(result.interestRatePercent).toBe(2.6);
-    expect(result.maxLoanTenureYears).toBe(25);
+    expect(result.maxLoanTenureYears).toBe(40);
     expect(result.loanTenureYears).toBe(25);
     expect(result.averageApplicantAge).toBe(25);
     expect(result.fees.total).toBeGreaterThan(0);
-    expect(calculateAncillaryFees(410_000, "FOUR_ROOM", 307_500).total).toBe(
-      result.fees.total,
+    expect(result.totalCpfUsed).toBeGreaterThan(
+      result.agreement.split.fromCpf + result.keyCollection.split.fromCpf,
     );
+    expect(calculateAncillaryFees(
+      410_000,
+      "FOUR_ROOM",
+      307_500,
+      result.agreement.split.remainingCpfAfter,
+      result.keyCollection.split.remainingCpfAfter,
+    ).total).toBe(result.fees.total);
+
+    // Must match timeline rollup: booking + agreement/key cash + fee phase cash.
+    const cashAcrossPhases =
+      result.booking.totalCash +
+      result.agreement.split.fromCash +
+      result.keyCollection.split.fromCash +
+      result.fees.agreementPhaseCash +
+      result.fees.keyCollectionPhaseCash;
+    expect(result.totalCashRequired).toBe(cashAcrossPhases);
+    expect(result.fees.agreementPhaseCash).toBeGreaterThanOrEqual(0);
+    expect(result.fees.keyCollectionPhaseCash).toBeGreaterThanOrEqual(0);
   });
 
   it("clamps tenure when ages reduce the maximum", () => {

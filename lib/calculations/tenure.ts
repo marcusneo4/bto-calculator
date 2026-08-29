@@ -7,6 +7,7 @@ import type { FinancingOption } from "./types";
 import {
   HDB_MAX_LOAN_TENURE_YEARS,
   BANK_MAX_LOAN_TENURE_YEARS,
+  HDB_MIN_LOAN_TENURE_YEARS,
   LOAN_AGE_CEILING,
   MIN_LOAN_TENURE_YEARS,
 } from "./types";
@@ -27,6 +28,8 @@ export function averageApplicantAge(
 
 /**
  * Absolute tenure cap for the financing pathway (before age adjustment).
+ * HDB max is age-based only in `calculateMaxLoanTenureYears`; this returns
+ * the legacy 25-year label for HDB and 30 for bank.
  *
  * @param financing - HDB or bank loan.
  * @returns 25 (HDB) or 30 (bank).
@@ -38,8 +41,35 @@ export function getFinancingTenureCap(financing: FinancingOption): number {
 }
 
 /**
+ * Absolute minimum tenure preference for the financing pathway (before age clamp).
+ *
+ * @param financing - HDB or bank loan.
+ * @returns 25 (HDB) or 5 (bank).
+ */
+export function getFinancingTenureFloor(financing: FinancingOption): number {
+  return financing === "HDB"
+    ? HDB_MIN_LOAN_TENURE_YEARS
+    : MIN_LOAN_TENURE_YEARS;
+}
+
+/**
+ * Effective slider/clamp minimum for ages + financing (never above the max).
+ *
+ * @param financing - HDB or bank loan.
+ * @param maxTenureYears - Already-computed maximum for this couple.
+ * @returns Min tenure years with `min ≤ max`.
+ */
+export function getMinLoanTenureYears(
+  financing: FinancingOption,
+  maxTenureYears: number,
+): number {
+  return Math.min(getFinancingTenureFloor(financing), maxTenureYears);
+}
+
+/**
  * Maximum allowable loan tenure in whole years.
- * Shortest of financing cap and floor(65 − average applicant age).
+ * HDB: floor(65 − average applicant age).
+ * Bank: shortest of 30 and floor(65 − average applicant age).
  *
  * @param financing - HDB or bank loan.
  * @param applicant1Age - First applicant age in whole years.
@@ -53,7 +83,12 @@ export function calculateMaxLoanTenureYears(
 ): number {
   const avgAge = averageApplicantAge(applicant1Age, applicant2Age);
   const ageBased = Math.floor(LOAN_AGE_CEILING - avgAge);
-  const capped = Math.min(getFinancingTenureCap(financing), ageBased);
+
+  if (financing === "HDB") {
+    return Math.max(MIN_LOAN_TENURE_YEARS, ageBased);
+  }
+
+  const capped = Math.min(BANK_MAX_LOAN_TENURE_YEARS, ageBased);
   return Math.max(MIN_LOAN_TENURE_YEARS, capped);
 }
 
@@ -77,8 +112,9 @@ export function clampLoanTenureYears(
     applicant1Age,
     applicant2Age,
   );
+  const minTenure = getMinLoanTenureYears(financing, maxTenure);
   const rounded = Math.round(requestedTenureYears);
-  return Math.min(maxTenure, Math.max(MIN_LOAN_TENURE_YEARS, rounded));
+  return Math.min(maxTenure, Math.max(minTenure, rounded));
 }
 
 /**
